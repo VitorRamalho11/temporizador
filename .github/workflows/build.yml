@@ -18,6 +18,8 @@ jobs:
           F=$(python -c "import buildozer.targets.android as a; print(a.__file__)")
           sed -i 's/build_tools_versions.append(parse(version))/if "rc" not in version: &/' "$F"
           grep -n 'if "rc" not in version' "$F"
+      - name: Fixar versões estáveis
+        run: sed -i '/^\[app\]/a p4a.branch = v2024.01.21\nandroid.ndk = 25b' buildozer.spec
       - run: buildozer -v android debug
       - uses: actions/upload-artifact@v4
         with: {name: apk, path: bin/*.apk}
