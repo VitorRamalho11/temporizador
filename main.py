@@ -1,131 +1,167 @@
-import os
-
 from kivy.app import App
 from kivy.uix.screenmanager import ScreenManager, Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.carousel import Carousel
-from kivy.uix.image import AsyncImage
-from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.image import Image
 from kivy.clock import Clock
 from kivy.core.audio import SoundLoader
 from kivy.core.window import Window
+from kivy.graphics import Color, Rectangle
 from kivy.metrics import sp
+import math
+import os
+import time
 
-CIANO = (0, 1, 1, 1)
-PRETO = (0, 0, 0, 1)
-
-
-def botao(texto, tamanho, **kwargs):
-    # background_normal vazio deixa o ciano puro, sem escurecer
-    return Button(text=texto, font_size=sp(tamanho), bold=True, color=PRETO,
-                  background_normal='', background_color=CIANO, **kwargs)
-
-
-class Temporizador(Label):
-    """Toque para iniciar; toque de novo para zerar."""
-
-    def __init__(self, segundos, ao_terminar, **kwargs):
-        super().__init__(text=f'{segundos}s', font_size=Window.width * 0.18,
-                         color=CIANO, **kwargs)
-        self.segundos = segundos
-        self.restante = segundos
-        self.evento = None
-        self.ao_terminar = ao_terminar
-
-    def on_touch_down(self, touch):
-        if not self.collide_point(*touch.pos):
-            return False
-        if self.evento:
-            self.parar()
-        else:
-            self.evento = Clock.schedule_interval(self.atualizar, 1)
-        return True
-
-    def parar(self):
-        if self.evento:
-            self.evento.cancel()
-        self.evento = None
-        self.restante = self.segundos
-        self.text = f'{self.segundos}s'
-
-    def atualizar(self, dt):
-        self.restante -= 1
-        self.text = f'{self.restante}s'
-        if self.restante <= 0:
-            self.parar()
-            self.ao_terminar()
-
-
+# Tela principal com dois temporizadores
 class MainScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.alarme = SoundLoader.load('alarme.wav')
+        
+        # Layout principal
+        layout = BoxLayout(orientation="vertical")
 
-        layout = BoxLayout(orientation='vertical')
-        timers = BoxLayout(orientation='horizontal', size_hint=(1, 0.8))
-        for segundos in (30, 60):
-            timers.add_widget(Temporizador(segundos, self.tocar_alarme))
-        layout.add_widget(timers)
+        # Layout para os temporizadores (lado a lado)
+        layout_temporizadores = BoxLayout(orientation="horizontal", size_hint=(1, 0.8))
+        
+        # Temporizador da esquerda (30 segundos)
+        self.label_esquerda = Label(
+            text="30s", 
+            font_size=Window.width * 0.18,  # Cabe em metade da tela
+            size_hint=(0.5, 1),
+            halign="center",
+            valign="middle",
+            color=(0, 1, 1, 1)  # Texto em ciano
+        )
+        self.label_esquerda.bind(on_touch_down=self.iniciar_temporizador_esquerda)
+        layout_temporizadores.add_widget(self.label_esquerda)
 
-        btn = botao('Instruções', 34, size_hint=(1, 0.2))
-        btn.bind(on_press=self.ver_instrucoes)
-        layout.add_widget(btn)
+        # Temporizador da direita (60 segundos)
+        self.label_direita = Label(
+            text="60s", 
+            font_size=Window.width * 0.18,  # Cabe em metade da tela
+            size_hint=(0.5, 1),
+            halign="center",
+            valign="middle",
+            color=(0, 1, 1, 1)  # Texto em ciano
+        )
+        self.label_direita.bind(on_touch_down=self.iniciar_temporizador_direita)
+        layout_temporizadores.add_widget(self.label_direita)
+
+        layout.add_widget(layout_temporizadores)
+
+        # Botão para ver instruções
+        btn_instrucoes = Button(text="Instruções", font_size=sp(24), size_hint=(1, 0.2))
+        btn_instrucoes.bind(on_press=self.ver_instrucoes)
+        layout.add_widget(btn_instrucoes)
+
         self.add_widget(layout)
 
-    def tocar_alarme(self):
-        if self.alarme:
-            self.alarme.play()
+        # Inicializa os temporizadores
+        self.tempo_esquerda = 30
+        self.tempo_direita = 60
+        self.temporizador_esquerda_ativo = False
+        self.temporizador_direita_ativo = False
+
+        # Carrega o som do alarme
+        self.som_alarme = SoundLoader.load("alarme.wav")
+        if not self.som_alarme:
+            print("Erro: Arquivo 'alarme.wav' não encontrado!")
+
+        # Define o fundo preto
+        with self.canvas.before:
+            Color(0, 0, 0, 1)  # Fundo preto
+            self.rect = Rectangle(size=self.size, pos=self.pos)
+
+        # Atualiza o tamanho do retângulo quando a tela for redimensionada
+        self.bind(size=self.atualizar_retangulo, pos=self.atualizar_retangulo)
+
+    def atualizar_retangulo(self, *args):
+        """Atualiza o tamanho e a posição do retângulo do fundo."""
+        self.rect.size = self.size
+        self.rect.pos = self.pos
+
+    def iniciar_temporizador_esquerda(self, instance, touch):
+        """Inicia o temporizador da esquerda ao clicar no label."""
+        if self.label_esquerda.collide_point(*touch.pos) and not self.temporizador_esquerda_ativo:
+            self.tempo_esquerda = 30
+            self.label_esquerda.text = "30s"
+            self.fim_esquerda = time.monotonic() + 30
+            Clock.schedule_interval(self.atualizar_temporizador_esquerda, 0.1)
+            self.temporizador_esquerda_ativo = True
+
+    def iniciar_temporizador_direita(self, instance, touch):
+        """Inicia o temporizador da direita ao clicar no label."""
+        if self.label_direita.collide_point(*touch.pos) and not self.temporizador_direita_ativo:
+            self.tempo_direita = 60
+            self.label_direita.text = "60s"
+            self.fim_direita = time.monotonic() + 60
+            Clock.schedule_interval(self.atualizar_temporizador_direita, 0.1)
+            self.temporizador_direita_ativo = True
+
+    def atualizar_temporizador_esquerda(self, dt):
+        """Atualiza o temporizador da esquerda pelo relógio (não atrasa)."""
+        self.tempo_esquerda = max(0, math.ceil(self.fim_esquerda - time.monotonic()))
+        if self.tempo_esquerda > 0:
+            self.label_esquerda.text = f"{self.tempo_esquerda}s"
+        else:
+            if self.som_alarme:
+                self.som_alarme.play()
+            self.label_esquerda.text = "30s"
+            self.temporizador_esquerda_ativo = False
+            return False  # para o agendamento
+
+    def atualizar_temporizador_direita(self, dt):
+        """Atualiza o temporizador da direita pelo relógio (não atrasa)."""
+        self.tempo_direita = max(0, math.ceil(self.fim_direita - time.monotonic()))
+        if self.tempo_direita > 0:
+            self.label_direita.text = f"{self.tempo_direita}s"
+        else:
+            if self.som_alarme:
+                self.som_alarme.play()
+            self.label_direita.text = "60s"
+            self.temporizador_direita_ativo = False
+            return False  # para o agendamento
 
     def ver_instrucoes(self, instance):
-        self.manager.current = 'instrucoes'
+        """Navega para a tela de instruções."""
+        self.manager.current = "instrucoes"
 
-
+# Tela de instruções com Carousel de imagens (rolagem vertical)
 class InstructionScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        layout = FloatLayout()
+        layout = BoxLayout(orientation="vertical")
 
-        self.carousel = Carousel(direction='bottom', loop=False,
-                                 size_hint=(1, 0.68), pos_hint={'top': 0.97})
-        self.imagens = {}
-        for i in range(1, 40):
-            arquivo = f'instrucao{i}.png'
+        # Carousel para as imagens (rolagem vertical)
+        self.carousel = Carousel(direction="bottom", loop=True)
+        for i in range(1, 21):  # 20 imagens (instrucao1.png até instrucao20.png)
+            arquivo = f"instrucao{i}.png"
             if os.path.exists(arquivo):
-                img = AsyncImage(source=arquivo, fit_mode='contain', nocache=True)
-                self.carousel.add_widget(img)
-                self.imagens[i] = img
+                self.carousel.add_widget(Image(source=arquivo))
+
         layout.add_widget(self.carousel)
 
-        atalhos = BoxLayout(size_hint=(1, 0.12), pos_hint={'x': 0, 'y': 0.15},
-                            spacing=5, padding=[5, 0])
-        for numero in (1, 9, 16, 23, 27, 34):
-            btn = botao(str(numero), 24)
-            btn.bind(on_press=lambda x, n=numero: self.ir_para(n))
-            atalhos.add_widget(btn)
-        layout.add_widget(atalhos)
+        # Botão para voltar à tela principal
+        btn_voltar = Button(text="Voltar", font_size=sp(24), size_hint=(1, 0.2))
+        btn_voltar.bind(on_press=self.voltar)
+        layout.add_widget(btn_voltar)
 
-        voltar = botao('Voltar', 34, size_hint=(1, 0.15), pos_hint={'x': 0, 'y': 0})
-        voltar.bind(on_press=self.voltar)
-        layout.add_widget(voltar)
         self.add_widget(layout)
 
-    def ir_para(self, numero):
-        if numero in self.imagens:
-            self.carousel.load_slide(self.imagens[numero])
-
     def voltar(self, instance):
-        self.manager.current = 'main'
+        """Volta para a tela principal."""
+        self.manager.current = "main"
 
-
+# Gerenciador de telas
 class TemporizadorApp(App):
     def build(self):
         sm = ScreenManager()
-        sm.add_widget(MainScreen(name='main'))
-        sm.add_widget(InstructionScreen(name='instrucoes'))
+        sm.add_widget(MainScreen(name="main"))
+        sm.add_widget(InstructionScreen(name="instrucoes"))
         return sm
 
-
-if __name__ == '__main__':
+# Executar o app
+if __name__ == "__main__":
     TemporizadorApp().run()
